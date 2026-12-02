@@ -23,15 +23,30 @@ class FunctionSpace(object):
         #: The :class:`~.finite_elements.FiniteElement` of this space.
         self.element = element
 
-        raise NotImplementedError
-
         # Implement global numbering in order to produce the global
         # cell node list for this space.
         #: The global cell node list. This is a two-dimensional array in
         #: which each row lists the global nodes incident to the corresponding
         #: cell. The implementation of this member is left as an
         #: :ref:`exercise <ex-function-space>`
-        self.cell_nodes = None
+        num_cells = mesh.entity_counts[-1]
+        self.cell_nodes = np.zeros((num_cells, element.node_count), dtype=int)
+
+        # track the cumulative node offset across dimensions (eq 4.2)
+        offset = 0
+        for delta in range(mesh.dim + 1):
+            n_d = element.nodes_per_entity[delta]
+            if n_d > 0:
+                adj = None if delta == mesh.dim else mesh.adjacency(mesh.dim, delta)
+                for c in range(num_cells):
+                    for epsilon, local_nodes in element.entity_nodes[delta].items():
+                        # eq 4.5 and eq 4.6
+                        i = c if delta == mesh.dim else adj[c, epsilon]
+                        g = offset + i * n_d
+                        # eq 4.4
+                        self.cell_nodes[c, local_nodes] = np.arange(g, g + n_d)
+
+            offset += n_d * mesh.entity_counts[delta]
 
         #: The total number of nodes in the function space.
         self.node_count = np.dot(element.nodes_per_entity, mesh.entity_counts)

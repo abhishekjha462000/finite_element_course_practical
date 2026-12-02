@@ -56,6 +56,7 @@ def vandermonde_matrix(cell, degree, points, grad=False):
 
     :returns: the generalised :ref:`Vandermonde matrix <sec-vandermonde>`
     """
+    points = np.asarray(points)
     v_columns = []
     
     if cell.dim == 1:
