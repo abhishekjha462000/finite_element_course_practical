@@ -3,6 +3,7 @@ from . import ReferenceTriangle, ReferenceInterval
 from .finite_elements import LagrangeElement, lagrange_points
 from matplotlib import pyplot as plt
 from matplotlib.tri import Triangulation
+from .quadrature import gauss_quadrature
 
 
 class FunctionSpace(object):
@@ -202,4 +203,23 @@ class Function(object):
 
         :result: The integral (a scalar)."""
 
-        raise NotImplementedError
+        fs = self.function_space
+
+        # quadrature rule exact for the element's polynomial degree
+        Q = gauss_quadrature(fs.element.cell, fs.element.degree)
+
+        # tabulate basis functions at the quadrature points: shape (q, i)
+        phi = fs.element.tabulate(Q.points)
+
+        total = 0.0
+        for c in range(fs.mesh.entity_counts[-1]):
+            # local dof values for cell c
+            f_local = self.values[fs.cell_nodes[c, :]]
+
+            # |det(J)| for the change of variables on cell c
+            detJ = np.abs(np.linalg.det(fs.mesh.jacobian(c)))
+
+            # sum over quadrature points q and basis functions i (eq 5.14)
+            total += np.einsum("i,qi,q->", f_local, phi, Q.weights) * detJ
+
+        return total
