@@ -127,7 +127,18 @@ class Mesh(object):
         :result: The Jacobian for cell ``c``.
         """
 
-        raise NotImplementedError
+        from .finite_elements import LagrangeElement
+
+        # degree 1 Lagrange basis gradients evaluated at the origin (constant over the cell)
+        cg1 = LagrangeElement(self.cell, 1)
+        grad_psi = cg1.tabulate(np.zeros((1, self.dim)), grad=True)[0]
+
+        # global vertex coordinates for cell c
+        vertex_indices = self.adjacency(self.dim, 0)[c, :]
+        coords = self.vertex_coords[vertex_indices, :]
+
+        # compute J_{alpha, beta} = sum_j (x_j)_alpha * grad_beta(psi_j) (eq 5.12)
+        return coords.T @ grad_psi
 
 
 class UnitIntervalMesh(Mesh):
