@@ -17,8 +17,40 @@ def assemble(fs, f):
     the function space in which to solve and the right hand side
     function."""
 
-    raise NotImplementedError
+    # Quadrature rule exact for degree 2p (needed for the rhs product phi_i * f)
+    Q = gauss_quadrature(fs.element.cell, 2 * fs.element.degree)
 
+    # Tabulate basis functions and their gradients at the quadrature points
+    phi = fs.element.tabulate(Q.points)
+    grad_phi = fs.element.tabulate(Q.points, grad=True)
+
+    A = sp.lil_matrix((fs.node_count, fs.node_count))
+    l = np.zeros(fs.node_count)
+
+    # Assemble ignoring boundary conditions first
+    for c in range(fs.mesh.entity_counts[-1]):
+        nodes = fs.cell_nodes[c, :]
+        J = fs.mesh.jacobian(c)
+        detJ = np.abs(np.linalg.det(J))
+        J_inv = np.linalg.inv(J)
+
+        # Pull gradients back to physical coordinates: J^{-T} * grad_X(Phi)
+        grad_x_phi = np.einsum("ba,qib->qia", J_inv, grad_phi)
+
+        # Local stiffness matrix (no mass term for Poisson)
+        A_local = np.einsum("qia,qja,q->ij", grad_x_phi, grad_x_phi, Q.weights) * detJ
+        A[np.ix_(nodes, nodes)] += A_local
+
+        # Local rhs vector
+        l[nodes] += np.einsum("qi,qk,k,q->i", phi, phi, f.values[nodes], Q.weights) * detJ
+
+    # Apply homogeneous Dirichlet boundary conditions
+    bnodes = boundary_nodes(fs)
+    l[bnodes] = 0.0
+    A[bnodes, :] = 0.0
+    A[bnodes, bnodes] = 1.0
+
+    return A, l
 
 def boundary_nodes(fs):
     """Find the list of boundary nodes in fs. This is a
