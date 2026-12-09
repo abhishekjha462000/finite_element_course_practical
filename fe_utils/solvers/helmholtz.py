@@ -16,11 +16,13 @@ def assemble(fs, f):
     the function space in which to solve and the right hand side
     function."""
 
-    raise NotImplementedError
-
     # Create an appropriate (complete) quadrature rule.
+    # Products of degree p basis functions have degree 2p.
+    Q = gauss_quadrature(fs.element.cell, 2 * fs.element.degree)
 
     # Tabulate the basis functions and their gradients at the quadrature points.
+    phi = fs.element.tabulate(Q.points)
+    grad_phi = fs.element.tabulate(Q.points, grad=True)
 
     # Create the left hand side matrix and right hand side vector.
     # This creates a sparse matrix because creating a dense one may
@@ -29,9 +31,27 @@ def assemble(fs, f):
     l = np.zeros(fs.node_count)
 
     # Now loop over all the cells and assemble A and l
+    for c in range(fs.mesh.entity_counts[-1]):
+        nodes = fs.cell_nodes[c, :]
+        J = fs.mesh.jacobian(c)
+        detJ = np.abs(np.linalg.det(J))
+        J_inv = np.linalg.inv(J)
+
+        # pull gradients back to physical coordinates: J^{-T} * grad_X(Phi) (eq 6.78)
+        grad_x_phi = np.einsum("ba,qib->qia", J_inv, grad_phi)
+
+        # local stiffness + mass matrix (eq 6.80 / 6.81)
+        A_local = (
+            np.einsum("qia,qja,q->ij", grad_x_phi, grad_x_phi, Q.weights)
+            + np.einsum("qi,qj,q->ij", phi, phi, Q.weights)
+        ) * detJ
+
+        A[np.ix_(nodes, nodes)] += A_local
+
+        # local rhs vector (eq 6.74)
+        l[nodes] += np.einsum("qi,qk,k,q->i", phi, phi, f.values[nodes], Q.weights) * detJ
 
     return A, l
-
 
 def solve_helmholtz(degree, resolution, analytic=False, return_error=False):
     """Solve a model Helmholtz problem on a unit square mesh with
